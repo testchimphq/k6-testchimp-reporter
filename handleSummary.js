@@ -56,6 +56,15 @@ function formatTextSummary(data) {
   return parts.length ? `k6 summary: ${parts.join('  ')}\n` : '';
 }
 
+/** k6-safe UUID v4 (no Node crypto dependency). */
+function newUuid() {
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 export function handleSummary(data) {
   const env = typeof __ENV === 'undefined' ? {} : __ENV;
   const text = formatTextSummary(data);
@@ -77,6 +86,10 @@ export function handleSummary(data) {
       stdout: `${text}TestChimp k6 reporter skipped: TESTCHIMP_FOLDER_PATH and TESTCHIMP_FILE_NAME are required (use k6/scripts/run-journey.sh).\n`,
     };
   }
+  // Client-side pre-allocation: publish_only may return 202 before FS creates the row;
+  // timeseries attach needs a stable runId from the report request.
+  const preallocatedRunId = newUuid();
+  body.runId = preallocatedRunId;
   const url = ingestUrl(env);
   const res = http.post(url, JSON.stringify(body), {
     headers: {
@@ -87,7 +100,7 @@ export function handleSummary(data) {
     timeout: '30s',
   });
   const ok = res && res.status >= 200 && res.status < 300;
-  let runId = '';
+  let runId = preallocatedRunId;
   if (ok && res.body) {
     try {
       const parsed = JSON.parse(res.body);
@@ -95,7 +108,7 @@ export function handleSummary(data) {
         runId = String(parsed.runId);
       }
     } catch (e) {
-      // ignore non-JSON bodies
+      // ignore non-JSON bodies; keep preallocated runId
     }
   }
   const line = ok

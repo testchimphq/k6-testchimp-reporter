@@ -551,55 +551,74 @@ export function buildTimeseriesAttachBody(runId, points, intervalSec) {
 
 /**
  * POST a downsampled timeseries. Never throws — callers keep the k6 exit code.
- * @returns {Promise<{ attached: boolean, reason?: string, statusCode?: number, body?: string }>}
+ * Retries on 4xx/5xx (except 401/403) so publish_only race (run row not yet persisted) can settle.
+ * @returns {Promise<{ attached: boolean, reason?: string, statusCode?: number, body?: string, attempts?: number }>}
  */
-export function postTimeseriesAttach(env, runId, downsampleResult, options) {
+export async function postTimeseriesAttach(env, runId, downsampleResult, options) {
   const points = downsampleResult && Array.isArray(downsampleResult.points)
     ? downsampleResult.points
     : [];
   if (!points.length) {
-    return Promise.resolve({ attached: false, reason: 'no-points' });
+    return { attached: false, reason: 'no-points' };
   }
   const timeoutMs = Number(options && options.timeoutMs) || DEFAULT_ATTACH_TIMEOUT_MS;
+  const maxAttempts = Math.max(1, Number(options && options.retries) || 6);
+  const delayMs = Math.max(0, Number(options && options.retryDelayMs) || 1500);
   const body = JSON.stringify(buildTimeseriesAttachBody(runId, downsampleResult));
   const url = new URL(attachTimeseriesUrl(env));
   const lib = url.protocol === 'https:' ? https : http;
-  return new Promise((resolve) => {
-    const req = lib.request(
-      url,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(body),
-          'testchimp-api-key': (env && env.TESTCHIMP_API_KEY) || '',
-          'Project-Id': (env && env.TESTCHIMP_PROJECT_ID) || '',
+
+  let last = { attached: false, reason: 'unknown' };
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    last = await new Promise((resolve) => {
+      const req = lib.request(
+        url,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(body),
+            'testchimp-api-key': (env && env.TESTCHIMP_API_KEY) || '',
+            'Project-Id': (env && env.TESTCHIMP_PROJECT_ID) || '',
+          },
         },
-      },
-      (res) => {
-        let data = '';
-        res.on('data', (c) => {
-          data += c;
-        });
-        res.on('end', () => {
-          const ok = res.statusCode >= 200 && res.statusCode < 300;
-          resolve({
-            attached: ok,
-            statusCode: res.statusCode,
-            body: data,
-            reason: ok ? undefined : `http-${res.statusCode}`,
+        (res) => {
+          let data = '';
+          res.on('data', (c) => {
+            data += c;
           });
-        });
-      }
-    );
-    req.setTimeout(timeoutMs, () => {
-      req.destroy();
-      resolve({ attached: false, reason: 'timeout' });
+          res.on('end', () => {
+            const ok = res.statusCode >= 200 && res.statusCode < 300;
+            resolve({
+              attached: ok,
+              statusCode: res.statusCode,
+              body: data,
+              reason: ok ? undefined : `http-${res.statusCode}`,
+              attempts: attempt,
+            });
+          });
+        }
+      );
+      req.setTimeout(timeoutMs, () => {
+        req.destroy();
+        resolve({ attached: false, reason: 'timeout', attempts: attempt });
+      });
+      req.on('error', (err) => {
+        resolve({ attached: false, reason: err.message || 'network-error', attempts: attempt });
+      });
+      req.write(body);
+      req.end();
     });
-    req.on('error', (err) => {
-      resolve({ attached: false, reason: err.message || 'network-error' });
-    });
-    req.write(body);
-    req.end();
-  });
+    if (last.attached) {
+      return last;
+    }
+    const status = last.statusCode;
+    if (status === 401 || status === 403) {
+      return last;
+    }
+    if (attempt < maxAttempts && delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+  }
+  return last;
 }
