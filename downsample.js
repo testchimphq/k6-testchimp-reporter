@@ -551,7 +551,8 @@ export function buildTimeseriesAttachBody(runId, points, intervalSec) {
 
 /**
  * POST a downsampled timeseries. Never throws — callers keep the k6 exit code.
- * Retries on 4xx/5xx (except 401/403) so publish_only race (run row not yet persisted) can settle.
+ * Retries on network errors and 4xx/5xx (except 401/403). Run/timeseries ordering is handled server-side,
+ * so a 2xx (202 under publish_only) means the attach was accepted, not yet necessarily stored.
  * @returns {Promise<{ attached: boolean, reason?: string, statusCode?: number, body?: string, attempts?: number }>}
  */
 export async function postTimeseriesAttach(env, runId, downsampleResult, options) {

@@ -106,8 +106,8 @@ fraction of tagged requests:
 
 Untagged dumps omit the class keys so older charts stay unchanged.
 
-Ingest merges timeseries into the run `summary_json` (cap **2,000,000**
-characters). Typical HTTP scripts stay well under that; browser-module dumps
+Ingest stores the timeseries separately from the run summary (cap **2,000,000**
+characters); it may arrive before or after the run report. Typical HTTP scripts stay well under that; browser-module dumps
 with many custom trends can get close — attach already fails open (k6 exit
 code is unchanged).
 
