@@ -24,7 +24,7 @@ k6 cannot read sibling `export const testchimp` from `handleSummary`. Pass the s
 
 | Env | Purpose |
 |-----|---------|
-| `TESTCHIMP_API_KEY` | API key (required) |
+| `TESTCHIMP_API_KEY` | API key (required). A restricted key from the **CI integration** template (`ci_perf_ingest`) is enough |
 | `TESTCHIMP_PROJECT_ID` | Project id (required) |
 | `TESTCHIMP_INGRESS_URL` | Ingest host (optional; SaaS `TESTCHIMP_BACKEND_URL` is rewritten featureservice→ingress) |
 | `TESTCHIMP_PERF_ID` | `testchimp.id` |
