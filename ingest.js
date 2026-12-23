@@ -109,6 +109,20 @@ export function attachTimeseriesUrl(env) {
   return `${resolveIngestBaseUrl(env)}/api/ingest_perf_run_timeseries`;
 }
 
+/**
+ * With no API key, a run signed in with `testchimp login` writes its uploads to TESTCHIMP_UPLOAD_DIR
+ * and `testchimp upload-perf <dir>` sends them: k6 cannot refresh or store a login itself.
+ */
+export function deferredUploadDir(env) {
+  return envStr(env, 'TESTCHIMP_API_KEY') ? '' : envStr(env, 'TESTCHIMP_UPLOAD_DIR');
+}
+
+/** k6 handleSummary outputs that stand in for posting the run report, or null to post directly. */
+export function deferredReportOutputs(env, body) {
+  const dir = deferredUploadDir(env);
+  return dir ? { [`${dir}/report.json`]: JSON.stringify(body) } : null;
+}
+
 export function buildCompletePerfBatchBody(env) {
   return {
     batchInvocationId: resolveBatchInvocationId(env),

@@ -15,7 +15,7 @@
  * This file must stay k6-compatible ESM (k6/http, __ENV). Do not import Node modules.
  */
 import http from 'k6/http';
-import { buildIngestBody, ingestUrl } from './ingest.js';
+import { buildIngestBody, deferredUploadDir, deferredReportOutputs, ingestUrl } from './ingest.js';
 
 function readMeta() {
   try {
@@ -70,9 +70,9 @@ export function handleSummary(data) {
   const text = formatTextSummary(data);
   const apiKey = env.TESTCHIMP_API_KEY || '';
   const projectId = env.TESTCHIMP_PROJECT_ID || '';
-  if (!apiKey || !projectId) {
+  if (!deferredUploadDir(env) && (!apiKey || !projectId)) {
     return {
-      stdout: `${text}TestChimp k6 reporter skipped: TESTCHIMP_API_KEY and TESTCHIMP_PROJECT_ID are required.\n`,
+      stdout: `${text}TestChimp k6 reporter skipped: set TESTCHIMP_API_KEY and TESTCHIMP_PROJECT_ID (CI), or run through k6/scripts with testchimp login.\n`,
     };
   }
   const body = buildIngestBody(data, env, readMeta());
@@ -90,6 +90,11 @@ export function handleSummary(data) {
   // timeseries attach needs a stable runId from the report request.
   const preallocatedRunId = newUuid();
   body.runId = preallocatedRunId;
+  const deferred = deferredReportOutputs(env, body);
+  if (deferred) {
+    if (env.TESTCHIMP_PERF_RUN_ID_FILE) deferred[env.TESTCHIMP_PERF_RUN_ID_FILE] = preallocatedRunId;
+    return { stdout: `${text}TestChimp perf report saved for upload runId=${preallocatedRunId}\n`, ...deferred };
+  }
   const url = ingestUrl(env);
   const res = http.post(url, JSON.stringify(body), {
     headers: {

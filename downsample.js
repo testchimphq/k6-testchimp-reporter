@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
-import { attachTimeseriesUrl } from './ingest.js';
+import { attachTimeseriesUrl, deferredUploadDir } from './ingest.js';
 
 export { attachTimeseriesUrl };
 
@@ -566,6 +566,11 @@ export async function postTimeseriesAttach(env, runId, downsampleResult, options
   const maxAttempts = Math.max(1, Number(options && options.retries) || 6);
   const delayMs = Math.max(0, Number(options && options.retryDelayMs) || 1500);
   const body = JSON.stringify(buildTimeseriesAttachBody(runId, downsampleResult));
+  const uploadDir = deferredUploadDir(env);
+  if (uploadDir) {
+    fs.writeFileSync(`${uploadDir}/timeseries.json`, body);
+    return { attached: false, reason: 'deferred' };
+  }
   const url = new URL(attachTimeseriesUrl(env));
   const lib = url.protocol === 'https:' ? https : http;
 
